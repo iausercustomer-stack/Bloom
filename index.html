@@ -1,0 +1,2252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>bloom. — Letters, Written in Flowers</title>
+    <meta name="description" content="bloom. — A 3D editorial floral experience featuring six signature bouquets, sculpted WebGL petals, and handwritten atelier letters." />
+
+    <!-- Editorial Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Plus+Jakarta+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+    <!-- Tailwind CSS & Three.js r128 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        :root
+        {
+            --bg-color: #091B17;
+            --ink: #F7F3EC;
+            --ink-muted: rgba(247, 243, 236, 0.68);
+            --ink-subtle: rgba(247, 243, 236, 0.18);
+            --accent: #E04868;
+            --aura-color: rgba(224, 72, 104, 0.22);
+            --surface: rgba(247, 243, 236, 0.06);
+        }
+
+        *
+        {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html,
+        body
+        {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background-color: #F2EFE9;
+            color: var(--ink);
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        .font-serif-editorial
+        {
+            font-family: 'Cormorant Garamond', Georgia, serif;
+        }
+
+        /* Background Transition Layer */
+        #bg-stage
+        {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            background-color: #F2EFE9;
+            transition: background-color 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+            pointer-events: none;
+        }
+
+        /* Ambient Radial Aura */
+        #bg-aura
+        {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background: radial-gradient(circle at 65% 48%, var(--aura-color) 0%, transparent 62%);
+            transition: opacity 0.9s ease;
+        }
+
+        /* 3D WebGL Canvas — pointer-events: none so UI & swipe controls are never blocked */
+        #webgl-canvas
+        {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 15;
+            pointer-events: none;
+        }
+
+        /* Launch Intro Overlay */
+        #intro-overlay
+        {
+            position: fixed;
+            inset: 0;
+            z-index: 40;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            padding-bottom: clamp(3rem, 10vh, 6rem);
+            pointer-events: auto;
+            cursor: pointer;
+            transition: opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        #intro-overlay.is-hidden
+        {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* Main 3-Zone App Shell */
+        #app-shell
+        {
+            position: fixed;
+            inset: 0;
+            z-index: 20;
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            height: 100dvh;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        #app-shell.is-visible
+        {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* Adaptive Ink Utility Classes */
+        .text-ink { color: var(--ink); transition: color 0.7s ease; }
+        .text-ink-muted { color: var(--ink-muted); transition: color 0.7s ease; }
+        .border-ink-subtle { border-color: var(--ink-subtle); transition: border-color 0.7s ease; }
+        .bg-ink-surface { background-color: var(--surface); transition: background-color 0.7s ease; }
+
+        /* Bouquet Floating & 3D Tilt Stage */
+        #bouquet-tilt-frame
+        {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+            transform-style: preserve-3d;
+            will-change: transform, opacity;
+            transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease;
+        }
+
+        #bouquet-float-inner
+        {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: bouquetFloat 5.8s ease-in-out infinite;
+            will-change: transform;
+        }
+
+        @keyframes bouquetFloat
+        {
+            0%, 100%
+            {
+                transform: translateY(0px) rotate(0deg);
+            }
+            50%
+            {
+                transform: translateY(-10px) rotate(1.3deg);
+            }
+        }
+
+        #active-bouquet-img
+        {
+            max-height: clamp(230px, 46dvh, 520px);
+            max-width: clamp(220px, 78vw, 470px);
+            width: auto;
+            height: auto;
+            object-fit: contain;
+            pointer-events: none;
+            filter: drop-shadow(0 28px 36px rgba(0, 0, 0, 0.28)) drop-shadow(0 8px 14px rgba(0, 0, 0, 0.16));
+            transition: filter 0.6s ease;
+        }
+
+        @media (min-width: 1024px)
+        {
+            #active-bouquet-img
+            {
+                max-height: clamp(380px, 66dvh, 620px);
+                max-width: clamp(340px, 42vw, 560px);
+            }
+        }
+
+        /* Elliptical Ground Shadow */
+        #bouquet-shadow
+        {
+            position: absolute;
+            bottom: 4%;
+            left: 50%;
+            width: clamp(140px, 44%, 260px);
+            height: 22px;
+            transform: translateX(-50%);
+            border-radius: 9999px;
+            background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.32) 0%, transparent 72%);
+            filter: blur(8px);
+            pointer-events: none;
+            transition: transform 0.35s ease-out;
+        }
+
+        /* Hairline Botanical Compass Ticks */
+        .compass-ring
+        {
+            position: absolute;
+            width: clamp(240px, 52dvh, 470px);
+            height: clamp(240px, 52dvh, 470px);
+            border-radius: 9999px;
+            border: 1px dashed var(--ink-subtle);
+            opacity: 0.45;
+            pointer-events: none;
+            animation: slowOrbit 46s linear infinite;
+        }
+
+        @keyframes slowOrbit
+        {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        /* Editorial Typography Transitions */
+        .editorial-stagger
+        {
+            transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease;
+        }
+
+        .editorial-out-left
+        {
+            opacity: 0;
+            transform: translateX(-48px);
+        }
+
+        .editorial-out-right
+        {
+            opacity: 0;
+            transform: translateX(48px);
+        }
+
+        /* Progress Pill Dots */
+        .nav-dot
+        {
+            width: 7px;
+            height: 7px;
+            border-radius: 9999px;
+            background-color: var(--ink-subtle);
+            transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.4s ease;
+            cursor: pointer;
+        }
+
+        .nav-dot.is-active
+        {
+            width: 26px;
+            background-color: var(--ink);
+        }
+
+        /* Circular Nav Buttons */
+        .circle-nav-btn
+        {
+            width: 40px;
+            height: 40px;
+            border-radius: 9999px;
+            border: 1px solid var(--ink-subtle);
+            background-color: var(--surface);
+            color: var(--ink);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.25s ease, background-color 0.25s ease, border-color 0.25s ease;
+            pointer-events: auto;
+        }
+
+        .circle-nav-btn:hover
+        {
+            transform: scale(1.06);
+            border-color: var(--ink);
+        }
+
+        .circle-nav-btn:active
+        {
+            transform: scale(0.95);
+        }
+
+        /* Panoramic 6-Bouquet Grand Finale Fan */
+        .finale-fan-card
+        {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: clamp(112px, 24vw, 225px);
+            transform-origin: bottom center;
+            transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.65s ease, filter 0.35s ease;
+            cursor: pointer;
+            background: transparent;
+            border: none;
+            padding: 0;
+            pointer-events: auto;
+        }
+
+        .finale-fan-card img
+        {
+            width: 100%;
+            height: auto;
+            display: block;
+            filter: drop-shadow(0 18px 26px rgba(28, 25, 23, 0.22));
+            transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .finale-fan-card:hover img
+        {
+            transform: translateY(-16px) scale(1.06);
+        }
+
+        .finale-fan-label
+        {
+            position: absolute;
+            top: -32px;
+            left: 50%;
+            transform: translateX(-50%) translateY(6px);
+            opacity: 0;
+            white-space: nowrap;
+            font-size: 11px;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            background: #1C1917;
+            color: #F8F5F0;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            pointer-events: none;
+        }
+
+        .finale-fan-card:hover .finale-fan-label
+        {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        /* Slide-Over Atelier Drawer */
+        #atelier-drawer-backdrop
+        {
+            position: fixed;
+            inset: 0;
+            z-index: 60;
+            background: rgba(12, 11, 10, 0.52);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.4s ease;
+        }
+
+        #atelier-drawer-backdrop.is-open
+        {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        #atelier-drawer
+        {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 65;
+            width: 100%;
+            max-width: 460px;
+            background: rgba(20, 19, 18, 0.94);
+            backdrop-filter: blur(22px);
+            -webkit-backdrop-filter: blur(22px);
+            color: #F7F3EC;
+            border-left: 1px solid rgba(247, 243, 236, 0.14);
+            transform: translateX(100%);
+            transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            touch-action: pan-y;
+        }
+
+        #atelier-drawer.is-open
+        {
+            transform: translateX(0);
+        }
+
+        /* Chapter Index Menu Overlay */
+        #menu-overlay
+        {
+            position: fixed;
+            inset: 0;
+            z-index: 55;
+            background: rgba(12, 14, 13, 0.92);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            color: #F7F3EC;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.4s ease;
+            overflow-y: auto;
+            touch-action: pan-y;
+        }
+
+        #menu-overlay.is-open
+        {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* Newsletter Modal */
+        #newsletter-modal
+        {
+            position: fixed;
+            inset: 0;
+            z-index: 70;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1.25rem;
+            background: rgba(12, 11, 10, 0.62);
+            backdrop-filter: blur(10px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.35s ease;
+        }
+
+        #newsletter-modal.is-open
+        {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* Inspect 3D Rose Mode HUD */
+        #inspect-hud
+        {
+            position: fixed;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 50;
+            display: none;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.65rem 1.25rem;
+            border-radius: 9999px;
+            background: rgba(20, 19, 18, 0.85);
+            color: #F7F3EC;
+            border: 1px solid rgba(247, 243, 236, 0.2);
+            backdrop-filter: blur(12px);
+        }
+
+        #inspect-hud.is-visible
+        {
+            display: flex;
+        }
+
+        @media (prefers-reduced-motion: reduce)
+        {
+            #bouquet-float-inner,
+            .compass-ring
+            {
+                animation: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Background & Ambient Radial Aura -->
+    <div id="bg-stage"></div>
+    <div id="bg-aura"></div>
+
+    <!-- 3D WebGL Sculpted Petals & Satin Silk Ribbon Canvas -->
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Launch Intro Overlay (Tap anywhere to skip) -->
+    <div id="intro-overlay" role="button" aria-label="Skip opening bloom animation">
+        <div class="text-center px-6 transition-all duration-700" id="intro-copy">
+            <h1 class="font-serif-editorial italic text-5xl sm:text-6xl tracking-tight text-[#1C1917] leading-none">
+                bloom.
+            </h1>
+            <p class="mt-3 text-[11px] sm:text-xs uppercase tracking-[0.32em] text-[#1C1917]/65 font-medium">
+                Letters, Written in Flowers
+            </p>
+            <p class="mt-5 text-[10px] uppercase tracking-[0.26em] text-[#1C1917]/40">
+                Tap anywhere to enter
+            </p>
+        </div>
+    </div>
+
+    <!-- Inspect 3D Rose Mode HUD -->
+    <div id="inspect-hud">
+        <span class="text-xs tracking-wider uppercase opacity-80">Drag to Orbit 3D Rose</span>
+        <button id="exit-inspect-btn" type="button" class="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs uppercase tracking-widest cursor-pointer">
+            Exit
+        </button>
+    </div>
+
+    <!-- Main 3-Zone Editorial Shell -->
+    <div id="app-shell">
+
+        <!-- ZONE 1: Fixed Minimal Header -->
+        <header class="relative z-30 flex items-center justify-between px-5 sm:px-10 pt-5 pb-3 shrink-0 pointer-events-auto">
+            <button id="logo-home-btn" type="button" class="font-serif-editorial italic text-3xl sm:text-4xl tracking-tight text-ink cursor-pointer bg-transparent border-0 p-0">
+                bloom.
+            </button>
+
+            <div class="flex items-center gap-3 sm:gap-6">
+                <button id="header-collection-btn" type="button" class="hidden sm:inline-block text-xs uppercase tracking-[0.22em] text-ink-muted hover:text-ink transition-colors cursor-pointer bg-transparent border-0">
+                    Collection
+                </button>
+                <button id="header-atelier-btn" type="button" class="hidden sm:inline-block text-xs uppercase tracking-[0.22em] text-ink-muted hover:text-ink transition-colors cursor-pointer bg-transparent border-0">
+                    Join Atelier
+                </button>
+                <button id="menu-open-btn" type="button" aria-label="Open chapter index" class="circle-nav-btn">
+                    <svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" stroke-width="1.3">
+                        <line x1="0" y1="2" x2="16" y2="2"></line>
+                        <line x1="0" y1="8" x2="16" y2="8"></line>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- ZONE 2: Flexible Center Stage (Chapters 01-06 OR Finale 07-08) -->
+        <main id="gesture-stage" class="relative z-20 flex-1 min-h-0 w-full flex items-center justify-center px-5 sm:px-10 lg:px-16 overflow-hidden">
+
+            <!-- CHAPTERS 01-06 VIEW -->
+            <div id="chapter-view" class="w-full h-full max-w-7xl mx-auto flex flex-col-reverse lg:grid lg:grid-cols-12 items-center justify-center gap-2 lg:gap-8">
+
+                <!-- Editorial Typography Column -->
+                <div class="w-full lg:col-span-5 flex flex-col items-center lg:items-start text-center lg:text-left z-20 pb-2 lg:pb-0">
+                    <p id="ch-eyebrow" class="editorial-stagger text-[10px] sm:text-xs uppercase tracking-[0.28em] text-ink-muted font-medium">
+                        N° 01 — THE CONFESSION
+                    </p>
+
+                    <h2 id="ch-headline" class="editorial-stagger mt-2 sm:mt-4 font-serif-editorial font-light text-ink leading-[0.98] tracking-tight" style="font-size: clamp(2.1rem, 5.4vw, 4.7rem);">
+                        LOVE IN FULL <span class="italic block sm:inline" style="color: var(--accent);">bloom.</span>
+                    </h2>
+
+                    <div class="editorial-stagger w-12 h-px bg-current opacity-25 my-3 sm:my-5"></div>
+
+                    <p id="ch-subtitle" class="editorial-stagger text-xs sm:text-sm lg:text-base text-ink-muted max-w-md font-light leading-relaxed">
+                        Some feelings are too beautiful for words.
+                    </p>
+
+                    <div class="editorial-stagger mt-4 sm:mt-7 flex items-center gap-5">
+                        <button id="open-atelier-cta" type="button" class="group inline-flex items-center gap-3 text-[11px] sm:text-xs uppercase tracking-[0.24em] text-ink font-medium cursor-pointer bg-transparent border-0 p-0 pointer-events-auto">
+                            <span class="border-b border-current pb-1">Send This Letter</span>
+                            <span class="transition-transform duration-300 group-hover:translate-x-1.5">→</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Open Floating Bouquet Stage -->
+                <div class="w-full lg:col-span-7 flex-1 min-h-0 flex items-center justify-center relative z-10">
+                    <div class="compass-ring"></div>
+                    <div id="bouquet-tilt-frame">
+                        <div id="bouquet-shadow"></div>
+                        <div id="bouquet-float-inner">
+                            <img id="active-bouquet-img" src="images/roses.png" alt="Eternal Roses Bouquet" />
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- GRAND FINALE VIEW (Slides 07 & 08) -->
+            <div id="finale-view" class="hidden w-full h-full max-w-6xl mx-auto flex-col items-center justify-between pt-4 pb-2 relative z-20">
+                <div class="text-center max-w-3xl mx-auto mt-2 sm:mt-6 z-30">
+                    <p id="finale-eyebrow" class="text-[10px] sm:text-xs uppercase tracking-[0.3em] text-[#1C1917]/60">
+                        THE COMPLETE COLLECTION
+                    </p>
+                    <h2 id="finale-headline" class="mt-3 font-serif-editorial font-light text-[#1C1917] leading-[0.98]" style="font-size: clamp(2.4rem, 6vw, 5.2rem);">
+                        SIX FLOWERS.<br /><span class="italic">Infinite feelings.</span>
+                    </h2>
+                    <div id="finale-actions" class="mt-5 sm:mt-7 hidden items-center justify-center gap-4 flex-wrap">
+                        <button id="finale-explore-btn" type="button" class="px-6 py-2.5 rounded-full bg-[#1C1917] text-[#F8F5F0] text-xs uppercase tracking-[0.22em] hover:opacity-90 transition cursor-pointer pointer-events-auto">
+                            Explore the Atelier →
+                        </button>
+                        <button id="finale-newsletter-btn" type="button" class="px-6 py-2.5 rounded-full border border-[#1C1917]/25 text-[#1C1917] text-xs uppercase tracking-[0.22em] hover:border-[#1C1917] transition cursor-pointer pointer-events-auto">
+                            Join the Atelier
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Panoramic 6-Bouquet Fan Container (Slide 08) -->
+                <div id="finale-fan-stage" class="relative w-full flex-1 min-h-[200px] max-h-[420px] mt-2 pointer-events-none">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+
+        </main>
+
+        <!-- ZONE 3: Dedicated Bottom Navigation Bar (Zero Overlap) -->
+        <footer class="relative z-30 flex items-center justify-between gap-4 px-5 sm:px-10 pt-2 pb-5 shrink-0 pointer-events-auto">
+            <!-- Counter + Active Flower Name -->
+            <div class="flex items-center gap-3 min-w-[125px]">
+                <span id="nav-counter" class="font-serif-editorial text-lg sm:text-xl tracking-widest text-ink tabular-nums">
+                    01 / 06
+                </span>
+                <span class="hidden sm:inline-block w-6 h-px bg-current opacity-30"></span>
+                <span id="nav-flower-name" class="hidden sm:inline-block text-[11px] uppercase tracking-[0.2em] text-ink-muted">
+                    Eternal Roses
+                </span>
+            </div>
+
+            <!-- 8 Progress Pill Dots -->
+            <div id="nav-dots-container" class="flex items-center gap-1.5 sm:gap-2" role="tablist" aria-label="Slide navigation">
+                <!-- Populated via JS -->
+            </div>
+
+            <!-- Prev / Next Circular Buttons -->
+            <div class="flex items-center gap-2.5">
+                <button id="prev-slide-btn" type="button" aria-label="Previous slide" class="circle-nav-btn">
+                    ←
+                </button>
+                <button id="next-slide-btn" type="button" aria-label="Next slide" class="circle-nav-btn">
+                    →
+                </button>
+            </div>
+        </footer>
+
+    </div>
+
+    <!-- Chapter Index Menu Overlay -->
+    <div id="menu-overlay" aria-hidden="true">
+        <div class="max-w-3xl mx-auto px-6 sm:px-10 py-8 min-h-full flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+                <span class="font-serif-editorial italic text-3xl">bloom.</span>
+                <button id="menu-close-btn" type="button" aria-label="Close menu" class="w-10 h-10 rounded-full border border-white/20 flex items-center justify-center hover:border-white transition cursor-pointer">
+                    ✕
+                </button>
+            </div>
+
+            <div class="my-8">
+                <p class="text-[11px] uppercase tracking-[0.28em] text-white/50 mb-4">Index of Letters</p>
+                <ul id="menu-chapter-list" class="divide-y divide-white/10">
+                    <!-- Populated via JS -->
+                </ul>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-white/10 text-xs uppercase tracking-[0.2em]">
+                <div class="flex flex-wrap items-center gap-4">
+                    <button id="menu-replay-btn" type="button" class="text-white/75 hover:text-white transition cursor-pointer bg-transparent border-0 p-0">
+                        ↻ Replay Launch
+                    </button>
+                    <button id="menu-inspect-btn" type="button" class="text-white/75 hover:text-white transition cursor-pointer bg-transparent border-0 p-0">
+                        ✦ Inspect 3D Rose
+                    </button>
+                </div>
+                <button id="menu-newsletter-btn" type="button" class="text-white/75 hover:text-white transition cursor-pointer bg-transparent border-0 p-0">
+                    Join Atelier →
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Atelier Slide-Over Drawer -->
+    <div id="atelier-drawer-backdrop" aria-hidden="true"></div>
+    <aside id="atelier-drawer" aria-hidden="true">
+        <div class="p-6 sm:p-8 flex flex-col gap-6">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-[10px] uppercase tracking-[0.28em] text-white/50">The Atelier</p>
+                    <h3 id="drawer-title" class="font-serif-editorial text-3xl text-white mt-0.5">Eternal Roses</h3>
+                    <p id="drawer-latin" class="font-serif-editorial italic text-sm text-white/60">Rosa hybrida</p>
+                </div>
+                <button id="drawer-close-btn" type="button" aria-label="Close drawer" class="w-10 h-10 rounded-full border border-white/20 flex items-center justify-center hover:border-white transition cursor-pointer">
+                    ✕
+                </button>
+            </div>
+
+            <!-- Chapter Switcher Pills -->
+            <div id="drawer-pills" class="flex flex-wrap gap-2"></div>
+
+            <!-- Bouquet Thumbnail + Story -->
+            <div class="flex items-center gap-5 p-4 rounded-2xl bg-white/[0.04] border border-white/10">
+                <img id="drawer-thumb" src="images/roses.png" alt="Bouquet preview" class="w-24 h-28 object-contain shrink-0 drop-shadow-xl" />
+                <div class="text-xs leading-relaxed text-white/75">
+                    <p id="drawer-notes" class="mb-2"></p>
+                    <p id="drawer-origin" class="text-[10px] uppercase tracking-[0.2em] text-white/45"></p>
+                </div>
+            </div>
+
+            <!-- Botanical Profile Meters -->
+            <div class="space-y-2.5 text-[11px] uppercase tracking-[0.18em] text-white/60">
+                <div class="flex items-center justify-between gap-4">
+                    <span>Fragrance</span>
+                    <div class="flex-1 h-1 bg-white/10 rounded-full overflow-hidden">
+                        <div id="meter-fragrance" class="h-full bg-white/80 rounded-full transition-all duration-500" style="width: 90%;"></div>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                    <span>Longevity</span>
+                    <div class="flex-1 h-1 bg-white/10 rounded-full overflow-hidden">
+                        <div id="meter-longevity" class="h-full bg-white/80 rounded-full transition-all duration-500" style="width: 85%;"></div>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                    <span>Fullness</span>
+                    <div class="flex-1 h-1 bg-white/10 rounded-full overflow-hidden">
+                        <div id="meter-fullness" class="h-full bg-white/80 rounded-full transition-all duration-500" style="width: 95%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Scale Selector -->
+            <div>
+                <p class="text-[10px] uppercase tracking-[0.26em] text-white/50 mb-2.5">Arrangement Scale</p>
+                <div class="grid grid-cols-3 gap-2.5" id="size-selector">
+                    <button type="button" data-size="Petite" data-price="95" class="size-btn py-2.5 px-3 rounded-xl border border-white/15 text-center cursor-pointer transition hover:border-white/50">
+                        <div class="text-xs font-medium">Petite</div>
+                        <div class="text-[11px] text-white/60 mt-0.5">$95</div>
+                    </button>
+                    <button type="button" data-size="Signature" data-price="165" class="size-btn py-2.5 px-3 rounded-xl border border-white bg-white/10 text-center cursor-pointer transition">
+                        <div class="text-xs font-medium">Signature</div>
+                        <div class="text-[11px] text-white/80 mt-0.5">$165</div>
+                    </button>
+                    <button type="button" data-size="Grand" data-price="260" class="size-btn py-2.5 px-3 rounded-xl border border-white/15 text-center cursor-pointer transition hover:border-white/50">
+                        <div class="text-xs font-medium">Grand</div>
+                        <div class="text-[11px] text-white/60 mt-0.5">$260</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Handwritten Linen Card Input + Live Wax Seal Preview -->
+            <div>
+                <label for="letter-note-input" class="block text-[10px] uppercase tracking-[0.26em] text-white/50 mb-2">
+                    Handwritten Linen Note
+                </label>
+                <textarea id="letter-note-input" rows="2" maxlength="140" placeholder="Write your message to be calligraphed on cream cotton paper..." class="w-full rounded-xl bg-white/[0.06] border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder-white/35 focus:outline-none focus:border-white/50 resize-none"></textarea>
+
+                <!-- Live Cream Linen Card Preview -->
+                <div class="mt-3 p-4 rounded-xl bg-[#F5F0E6] text-[#1C1917] relative overflow-hidden shadow-inner">
+                    <div class="flex items-center justify-between text-[9px] uppercase tracking-[0.24em] text-[#1C1917]/50 mb-2">
+                        <span>bloom. atelier</span>
+                        <span id="card-preview-flower">Eternal Roses</span>
+                    </div>
+                    <p id="card-preview-text" class="font-serif-editorial italic text-base leading-snug text-[#1C1917]/85 min-h-[2.4rem]">
+                        "Some feelings are too beautiful for words."
+                    </p>
+                    <div class="mt-2 flex justify-end">
+                        <span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#7A0A22] text-[#F5F0E6] font-serif-editorial italic text-xs shadow-md">
+                            b.
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Reserve Action & Confirmation -->
+            <div id="order-action-area">
+                <button id="reserve-order-btn" type="button" class="w-full py-3.5 rounded-full bg-[#F7F3EC] text-[#141312] text-xs uppercase tracking-[0.24em] font-semibold hover:opacity-90 transition cursor-pointer">
+                    Reserve Arrangement · $165
+                </button>
+            </div>
+
+            <div id="order-confirmation" class="hidden p-4 rounded-2xl bg-emerald-950/60 border border-emerald-400/30 text-center space-y-2">
+                <p class="text-[10px] uppercase tracking-[0.28em] text-emerald-300">Reserved in the Atelier</p>
+                <p id="order-ref-code" class="font-serif-editorial text-2xl text-white tracking-wider">BLM-2026-4821</p>
+                <p id="order-confirm-summary" class="text-xs text-white/75"></p>
+                <button id="order-reset-btn" type="button" class="mt-2 text-[11px] uppercase tracking-[0.2em] text-white/70 underline cursor-pointer bg-transparent border-0">
+                    Compose Another Letter
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Newsletter Modal -->
+    <div id="newsletter-modal" aria-hidden="true">
+        <div class="w-full max-w-md rounded-3xl bg-[#181716] border border-white/15 p-7 sm:p-8 text-[#F7F3EC] relative shadow-2xl">
+            <button id="newsletter-close-btn" type="button" aria-label="Close modal" class="absolute top-5 right-5 w-9 h-9 rounded-full border border-white/15 flex items-center justify-center hover:border-white transition cursor-pointer">
+                ✕
+            </button>
+            <p class="text-[10px] uppercase tracking-[0.28em] text-white/50">Private Greenhouse</p>
+            <h3 class="font-serif-editorial text-3xl mt-1">Join the <span class="italic">Atelier</span></h3>
+            <p class="text-xs text-white/65 mt-2 leading-relaxed">
+                Receive seasonal botanical dispatches, rare stem harvests, and private studio invitations.
+            </p>
+            <form id="newsletter-form" class="mt-5 space-y-3" novalidate>
+                <input id="newsletter-email" type="email" required placeholder="Enter your email address" class="w-full rounded-full bg-white/[0.07] border border-white/15 px-4 py-3 text-xs text-white placeholder-white/40 focus:outline-none focus:border-white/50" />
+                <button type="submit" class="w-full py-3 rounded-full bg-[#F7F3EC] text-[#141312] text-xs uppercase tracking-[0.22em] font-semibold hover:opacity-90 transition cursor-pointer">
+                    Subscribe →
+                </button>
+                <p id="newsletter-feedback" class="text-xs min-h-[18px] text-center"></p>
+            </form>
+        </div>
+    </div>
+
+    <script>
+    (function ()
+    {
+        'use strict';
+
+        /* ====================================================================
+           1. EDITORIAL CHAPTER & GRAND FINALE DATA
+           ==================================================================== */
+        const CHAPTERS = [
+            {
+                index: 0,
+                number: '01',
+                name: 'Eternal Roses',
+                latin: 'Rosa hybrida',
+                eyebrow: 'N° 01 — THE CONFESSION',
+                headlineMain: 'LOVE IN FULL',
+                headlineAccent: 'bloom.',
+                subtitle: 'Some feelings are too beautiful for words.',
+                image: 'images/roses.png',
+                bg: '#091B17',
+                ink: '#F7F3EC',
+                inkMuted: 'rgba(247, 243, 236, 0.70)',
+                inkSubtle: 'rgba(247, 243, 236, 0.18)',
+                accent: '#E04868',
+                aura: 'rgba(180, 24, 58, 0.28)',
+                surface: 'rgba(247, 243, 236, 0.06)',
+                petalHex: 0xB81434,
+                petalHighlightHex: 0xF05B78,
+                ribbonHex: 0x8F0E29,
+                notes: 'Velvet-crimson Ecuadorian long-stem roses paired with silver-dollar eucalyptus and hand-tied burgundy silk.',
+                origin: 'Harvested in Cayambe · High Altitude',
+                meters: { fragrance: 92, longevity: 86, fullness: 96 }
+            },
+            {
+                index: 1,
+                number: '02',
+                name: 'Golden Sunflowers',
+                latin: 'Helianthus annuus',
+                eyebrow: 'N° 02 — THE WARMTH',
+                headlineMain: 'RADIANT WARMTH',
+                headlineAccent: 'bloom.',
+                subtitle: 'Sunlight captured in every petal.',
+                image: 'images/sunflowers.png',
+                bg: '#E8B923',
+                ink: '#1C1810',
+                inkMuted: 'rgba(28, 24, 16, 0.72)',
+                inkSubtle: 'rgba(28, 24, 16, 0.18)',
+                accent: '#6E3B00',
+                aura: 'rgba(255, 244, 194, 0.42)',
+                surface: 'rgba(28, 24, 16, 0.06)',
+                petalHex: 0xF5B800,
+                petalHighlightHex: 0xFFE678,
+                ribbonHex: 0xC98A12,
+                notes: 'Sun-drenched heirloom golden sunflowers with espresso velvet centers, bound in rustic raffia and honey satin.',
+                origin: 'Harvested in Tuscany · Late Summer',
+                meters: { fragrance: 68, longevity: 94, fullness: 92 }
+            },
+            {
+                index: 2,
+                number: '03',
+                name: 'Royal Lavender',
+                latin: 'Lavandula angustifolia',
+                eyebrow: 'N° 03 — THE STILLNESS',
+                headlineMain: 'SERENE DREAMS',
+                headlineAccent: 'bloom.',
+                subtitle: 'A quiet exhale in a hurried world.',
+                image: 'images/lavender.png',
+                bg: '#3B246B',
+                ink: '#F7F3EC',
+                inkMuted: 'rgba(247, 243, 236, 0.72)',
+                inkSubtle: 'rgba(247, 243, 236, 0.20)',
+                accent: '#C9B1FF',
+                aura: 'rgba(154, 114, 235, 0.30)',
+                surface: 'rgba(247, 243, 236, 0.07)',
+                petalHex: 0x7A52C4,
+                petalHighlightHex: 0xC4A8F7,
+                ribbonHex: 0x5E38A6,
+                notes: 'Fragrant high-altitude French lavender spires with silvery foliage that calm the room long after drying.',
+                origin: 'Harvested in Valensole · Provence',
+                meters: { fragrance: 98, longevity: 98, fullness: 84 }
+            },
+            {
+                index: 3,
+                number: '04',
+                name: 'Blush Peonies',
+                latin: 'Paeonia lactiflora',
+                eyebrow: 'N° 04 — THE TENDERNESS',
+                headlineMain: 'GENTLE GRACE',
+                headlineAccent: 'bloom.',
+                subtitle: 'Delicate layers of timeless romance.',
+                image: 'images/peonies.png',
+                bg: '#F6D1DC',
+                ink: '#2A1820',
+                inkMuted: 'rgba(42, 24, 32, 0.72)',
+                inkSubtle: 'rgba(42, 24, 32, 0.16)',
+                accent: '#9E3254',
+                aura: 'rgba(255, 255, 255, 0.55)',
+                surface: 'rgba(42, 24, 32, 0.05)',
+                petalHex: 0xF0A6BC,
+                petalHighlightHex: 0xFFE6EE,
+                ribbonHex: 0xD18A9E,
+                notes: 'Lush double-petaled Sarah Bernhardt peonies in soft morning blush with emerald leaves and raw silk ribbon.',
+                origin: 'Harvested in Holland · Late Spring',
+                meters: { fragrance: 88, longevity: 76, fullness: 98 }
+            },
+            {
+                index: 4,
+                number: '05',
+                name: 'Coral Tulips',
+                latin: 'Tulipa gesneriana',
+                eyebrow: 'N° 05 — THE CELEBRATION',
+                headlineMain: 'VIBRANT JOY',
+                headlineAccent: 'bloom.',
+                subtitle: 'Every bloom deserves to be celebrated.',
+                image: 'images/tulips.png',
+                bg: '#E86A4A',
+                ink: '#FFF8F3',
+                inkMuted: 'rgba(255, 248, 243, 0.78)',
+                inkSubtle: 'rgba(255, 248, 243, 0.22)',
+                accent: '#FFE599',
+                aura: 'rgba(255, 198, 168, 0.34)',
+                surface: 'rgba(255, 248, 243, 0.09)',
+                petalHex: 0xF07A5B,
+                petalHighlightHex: 0xFFC5B3,
+                ribbonHex: 0xC95234,
+                notes: 'Sculptural French goblet tulips in warm sunset coral with gracefully arching foliage that continues to dance in water.',
+                origin: 'Harvested in Lisse · Early Spring',
+                meters: { fragrance: 72, longevity: 82, fullness: 88 }
+            },
+            {
+                index: 5,
+                number: '06',
+                name: 'White Lilies',
+                latin: 'Lilium orientalis',
+                eyebrow: 'N° 06 — THE DEVOTION',
+                headlineMain: 'PURE DEVOTION',
+                headlineAccent: 'bloom.',
+                subtitle: 'Elegance stripped to its truest form.',
+                image: 'images/lilies.png',
+                bg: '#F5F2EB',
+                ink: '#1C1917',
+                inkMuted: 'rgba(28, 25, 23, 0.68)',
+                inkSubtle: 'rgba(28, 25, 23, 0.16)',
+                accent: '#6B6356',
+                aura: 'rgba(220, 212, 196, 0.55)',
+                surface: 'rgba(28, 25, 23, 0.05)',
+                petalHex: 0xFAF7F0,
+                petalHighlightHex: 0xFFFFFF,
+                ribbonHex: 0xC8BFA8,
+                notes: 'Pure ivory Casablanca oriental lilies with luminous amber stamens, sculptural green buds, and champagne linen ribbon.',
+                origin: 'Harvested in Kyoto · Greenhouse',
+                meters: { fragrance: 96, longevity: 90, fullness: 90 }
+            }
+        ];
+
+        const TOTAL_SLIDES = 8; // 0-5: Chapters, 6: Finale Step 1, 7: Finale Step 2
+        const MULTI_PETAL_HEXES = [0xB81434, 0xF5B800, 0x7A52C4, 0xF0A6BC, 0xF07A5B, 0xFAF7F0];
+
+        /* ====================================================================
+           2. APPLICATION STATE
+           ==================================================================== */
+        const state = {
+            currentSlide: 0,
+            introActive: true,
+            inspectMode: false,
+            isTransitioning: false,
+            drawerOpen: false,
+            menuOpen: false,
+            newsletterOpen: false,
+            selectedDrawerChapter: 0,
+            selectedSize: 'Signature',
+            selectedPrice: 165
+        };
+
+        /* ====================================================================
+           3. THREE.JS 3D SCULPTED PETAL & SATIN RIBBON ENGINE
+           ==================================================================== */
+        const isMobile = window.innerWidth < 768;
+        const PETAL_COUNT = isMobile ? 95 : 145;
+        const TRANSITION_PETAL_COUNT = isMobile ? 45 : 60;
+
+        let renderer = null;
+        let scene = null;
+        let camera = null;
+        let ambientGroup = null;
+        let transitionGroup = null;
+        let silkRibbon = null;
+        let rimLight = null;
+
+        const ambientPetals = [];
+        const transitionPetals = [];
+        let introStartTime = performance.now();
+        let introPhase = 'assemble'; // 'assemble' | 'breathe' | 'dive' | 'done'
+        let inspectAngleY = 0;
+        let inspectAngleX = 0.25;
+        let ribbonWhip = 0;
+        let ribbonTargetColor = new THREE.Color(CHAPTERS[0].ribbonHex);
+        let targetPetalColor = new THREE.Color(CHAPTERS[0].petalHex);
+        let isFinaleMultiColor = false;
+
+        /**
+         * Generate high-res 512x512 procedural velvet petal texture + bump map
+         */
+        function createBotanicalPetalTextures()
+        {
+            const size = 512;
+            const diffCanvas = document.createElement('canvas');
+            diffCanvas.width = size;
+            diffCanvas.height = size;
+            const dCtx = diffCanvas.getContext('2d');
+
+            // Base soft botanical gradient (deeper at claw base, luminous toward rim)
+            const grad = dCtx.createRadialGradient(size * 0.5, size * 0.88, 20, size * 0.5, size * 0.45, size * 0.68);
+            grad.addColorStop(0, '#A8A8A8');
+            grad.addColorStop(0.35, '#DFDFDF');
+            grad.addColorStop(0.85, '#FAFAFA');
+            grad.addColorStop(1, '#FFFFFF');
+            dCtx.fillStyle = grad;
+            dCtx.fillRect(0, 0, size, size);
+
+            // Delicate radiating botanical veins
+            dCtx.strokeStyle = 'rgba(130, 130, 130, 0.22)';
+            for (let i = -8; i <= 8; i++)
+            {
+                dCtx.beginPath();
+                dCtx.moveTo(size * 0.5, size * 0.96);
+                const cpX = size * 0.5 + i * 24;
+                const cpY = size * 0.55;
+                const endX = size * 0.5 + i * 38;
+                const endY = size * 0.08 + Math.abs(i) * 10;
+                dCtx.quadraticCurveTo(cpX, cpY, endX, endY);
+                dCtx.lineWidth = i === 0 ? 2.2 : 1.1;
+                dCtx.stroke();
+            }
+
+            // Micro velvet grain
+            const bumpCanvas = document.createElement('canvas');
+            bumpCanvas.width = 256;
+            bumpCanvas.height = 256;
+            const bCtx = bumpCanvas.getContext('2d');
+            bCtx.fillStyle = '#808080';
+            bCtx.fillRect(0, 0, 256, 256);
+            bCtx.strokeStyle = 'rgba(210, 210, 210, 0.28)';
+            for (let i = -7; i <= 7; i++)
+            {
+                bCtx.beginPath();
+                bCtx.moveTo(128, 248);
+                bCtx.quadraticCurveTo(128 + i * 12, 140, 128 + i * 20, 20);
+                bCtx.lineWidth = 1.4;
+                bCtx.stroke();
+            }
+
+            const diffuseTex = new THREE.CanvasTexture(diffCanvas);
+            const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+            return { diffuseTex, bumpTex };
+        }
+
+        /**
+         * Build sculpted 3D curved rose petal geometry with cupped concavity & ruffled tip
+         */
+        function createSculptedPetalGeometry(variant)
+        {
+            const segU = 12;
+            const segV = 14;
+            const geom = new THREE.PlaneGeometry(1, 1.24, segU, segV);
+            const pos = geom.attributes.position;
+
+            const cupDepth = variant === 0 ? 0.34 : variant === 1 ? 0.26 : 0.20;
+            const reflexTip = variant === 0 ? 0.08 : variant === 1 ? 0.16 : 0.24;
+
+            for (let i = 0; i < pos.count; i++)
+            {
+                const x = pos.getX(i); // -0.5 .. 0.5
+                const y = pos.getY(i); // -0.62 .. 0.62
+                const v = (y + 0.62) / 1.24; // 0 (base) .. 1 (tip)
+                const u = x * 2; // -1 .. 1
+
+                // Heart/teardrop organic petal width silhouette
+                const widthProfile = Math.sin(Math.pow(v, 0.62) * Math.PI) * (0.85 + 0.24 * Math.sin(v * Math.PI));
+                const shapedX = x * widthProfile * 1.18;
+
+                // Subtle central notch at very top of outer petals
+                const notch = v > 0.88 ? Math.cos(u * Math.PI * 0.5) * -0.03 * (v - 0.88) * 8 : 0;
+                const shapedY = y + notch;
+
+                // 3D cupped concavity + outward reflex lip + organic edge ruffle
+                const cupZ = -cupDepth * (1 - u * u) * Math.sin(v * Math.PI);
+                const reflexZ = v > 0.65 ? Math.pow((v - 0.65) / 0.35, 2) * reflexTip : 0;
+                const ruffleZ = Math.sin(u * 4.2 + variant * 1.7) * 0.028 * v * Math.abs(u);
+
+                pos.setXYZ(i, shapedX, shapedY, cupZ + reflexZ + ruffleZ);
+            }
+
+            geom.computeVertexNormals();
+            return geom;
+        }
+
+        /**
+         * Build slender 3D sweeping satin silk ribbon (120 x 4 mesh)
+         */
+        function createSweepingSilkRibbon()
+        {
+            const segX = 120;
+            const segY = 4;
+            const geom = new THREE.PlaneGeometry(16, 0.28, segX, segY);
+            const mat = new THREE.MeshPhysicalMaterial({
+                color: new THREE.Color(CHAPTERS[0].ribbonHex),
+                roughness: 0.24,
+                metalness: 0.08,
+                clearcoat: 0.45,
+                clearcoatRoughness: 0.22,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.0
+            });
+            const mesh = new THREE.Mesh(geom, mat);
+            mesh.userData.basePositions = new Float32Array(geom.attributes.position.array);
+            return mesh;
+        }
+
+        function updateSilkRibbon(timeSec)
+        {
+            if (!silkRibbon)
+            {
+                return;
+            }
+
+            // Smooth fade-in after intro
+            const targetOp = state.introActive || state.inspectMode ? 0.0 : 0.88;
+            silkRibbon.material.opacity += (targetOp - silkRibbon.material.opacity) * 0.05;
+            silkRibbon.material.color.lerp(ribbonTargetColor, 0.05);
+
+            // Decay directional whip impulse
+            ribbonWhip *= 0.92;
+
+            const pos = silkRibbon.geometry.attributes.position;
+            const base = silkRibbon.userData.basePositions;
+
+            for (let i = 0; i < pos.count; i++)
+            {
+                const bx = base[i * 3];
+                const by = base[i * 3 + 1];
+                const normX = (bx + 8) / 16; // 0 .. 1
+
+                // Taper ribbon cleanly at ends
+                const taper = Math.sin(normX * Math.PI);
+                const waveY = Math.sin(normX * Math.PI * 2.1 - timeSec * 0.85) * 1.15
+                            + Math.cos(normX * Math.PI * 3.4 + timeSec * 0.5) * 0.28
+                            + Math.sin(normX * Math.PI * 2.0) * ribbonWhip;
+
+                // Weave behind (z = -2.0) and in front (z = +1.8) of the center bouquet
+                const waveZ = Math.sin(normX * Math.PI * 2.0 - 0.6 + timeSec * 0.35) * 1.9;
+
+                // Gentle ribbon twist along tangent
+                const twist = Math.sin(normX * Math.PI * 3.0 + timeSec * 0.65) * 0.85;
+                const halfW = by * (0.35 + 0.95 * taper);
+
+                pos.setXYZ(
+                    i,
+                    bx,
+                    waveY + halfW * Math.cos(twist),
+                    waveZ + halfW * Math.sin(twist)
+                );
+            }
+
+            pos.needsUpdate = true;
+            silkRibbon.geometry.computeVertexNormals();
+        }
+
+        function initWebGL()
+        {
+            try
+            {
+                const canvas = document.getElementById('webgl-canvas');
+                renderer = new THREE.WebGLRenderer({
+                    canvas: canvas,
+                    antialias: true,
+                    alpha: true,
+                    powerPreference: 'high-performance'
+                });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+                renderer.setSize(window.innerWidth, window.innerHeight);
+
+                scene = new THREE.Scene();
+                camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+                camera.position.set(0, 0, 8.2);
+
+                // Studio Botanical Lighting
+                const ambientLight = new THREE.AmbientLight(0xFFF6EC, 0.72);
+                scene.add(ambientLight);
+
+                const keyLight = new THREE.DirectionalLight(0xFFF8F0, 1.15);
+                keyLight.position.set(4.5, 6.0, 6.5);
+                scene.add(keyLight);
+
+                rimLight = new THREE.PointLight(0xF05B78, 1.35, 22);
+                rimLight.position.set(-4.5, -2.5, 3.8);
+                scene.add(rimLight);
+
+                const { diffuseTex, bumpTex } = createBotanicalPetalTextures();
+                const geometries = [
+                    createSculptedPetalGeometry(0),
+                    createSculptedPetalGeometry(1),
+                    createSculptedPetalGeometry(2)
+                ];
+
+                ambientGroup = new THREE.Group();
+                transitionGroup = new THREE.Group();
+                scene.add(ambientGroup);
+                scene.add(transitionGroup);
+
+                // Create 95 / 145 sculpted 3D petals for Launch Rose Vortex + Ambient Float
+                const goldenAngle = 2.399963229728653;
+                for (let i = 0; i < PETAL_COUNT; i++)
+                {
+                    const t = i / PETAL_COUNT;
+                    const variant = t < 0.3 ? 0 : t < 0.65 ? 1 : 2;
+                    const mat = new THREE.MeshPhysicalMaterial({
+                        color: new THREE.Color(CHAPTERS[0].petalHex),
+                        map: diffuseTex,
+                        bumpMap: bumpTex,
+                        bumpScale: 0.018,
+                        roughness: 0.52,
+                        metalness: 0.02,
+                        clearcoat: 0.12,
+                        clearcoatRoughness: 0.65,
+                        side: THREE.DoubleSide
+                    });
+
+                    const mesh = new THREE.Mesh(geometries[variant], mat);
+
+                    // Golden-angle phyllotaxis target coordinates for the blooming 3D rose
+                    const angle = i * goldenAngle;
+                    const radius = 0.08 + Math.pow(t, 0.78) * 1.48;
+                    const roseX = Math.cos(angle) * radius;
+                    const roseY = Math.sin(angle) * radius + 0.42;
+                    const roseZ = (1 - t) * 0.45 - 0.15;
+                    const roseScale = 0.34 + t * 0.56;
+
+                    // Outer vortex start positions
+                    const startAngle = angle + Math.PI * 2.4;
+                    const startRadius = 5.5 + Math.random() * 4.5;
+
+                    // Ambient float home coordinates
+                    const floatX = (Math.random() - 0.5) * 12.5;
+                    const floatY = (Math.random() - 0.5) * 7.8;
+                    const floatZ = (Math.random() - 0.5) * 5.2 - 0.6;
+
+                    mesh.userData = {
+                        idx: i,
+                        t: t,
+                        rosePos: new THREE.Vector3(roseX, roseY, roseZ),
+                        roseRot: new THREE.Euler(0.35 + t * 0.75, 0, angle - Math.PI * 0.5),
+                        roseScale: roseScale,
+                        startPos: new THREE.Vector3(
+                            Math.cos(startAngle) * startRadius,
+                            Math.sin(startAngle) * startRadius,
+                            (Math.random() - 0.5) * 4.0
+                        ),
+                        floatPos: new THREE.Vector3(floatX, floatY, floatZ),
+                        floatVel: new THREE.Vector3(
+                            (Math.random() - 0.5) * 0.008,
+                            -0.004 - Math.random() * 0.008,
+                            (Math.random() - 0.5) * 0.004
+                        ),
+                        spin: new THREE.Vector3(
+                            (Math.random() - 0.5) * 0.015,
+                            (Math.random() - 0.5) * 0.018,
+                            (Math.random() - 0.5) * 0.012
+                        ),
+                        floatScale: 0.22 + Math.random() * 0.28,
+                        diveDir: new THREE.Vector3(roseX, roseY - 0.42, 0.3).normalize(),
+                        multiHex: MULTI_PETAL_HEXES[i % MULTI_PETAL_HEXES.length]
+                    };
+
+                    mesh.position.copy(mesh.userData.startPos);
+                    mesh.scale.setScalar(roseScale);
+                    ambientGroup.add(mesh);
+                    ambientPetals.push(mesh);
+                }
+
+                // Create Dedicated Crisp 3D Transition Petal Pool (Zero 2D Blur)
+                for (let j = 0; j < TRANSITION_PETAL_COUNT; j++)
+                {
+                    const mat = new THREE.MeshPhysicalMaterial({
+                        color: new THREE.Color(CHAPTERS[0].petalHex),
+                        map: diffuseTex,
+                        bumpMap: bumpTex,
+                        bumpScale: 0.02,
+                        roughness: 0.48,
+                        metalness: 0.03,
+                        clearcoat: 0.16,
+                        side: THREE.DoubleSide
+                    });
+
+                    const mesh = new THREE.Mesh(geometries[j % 3], mat);
+                    mesh.visible = false;
+                    mesh.userData = {
+                        active: false,
+                        progress: 0,
+                        speed: 0.018 + Math.random() * 0.016,
+                        delay: Math.random() * 0.22,
+                        startX: 0,
+                        endX: 0,
+                        baseY: (Math.random() - 0.5) * 6.4,
+                        arcY: (Math.random() - 0.5) * 2.2,
+                        zDepth: j < 14 ? (3.2 + Math.random() * 2.4) : (-2.0 + Math.random() * 4.5),
+                        spin: new THREE.Vector3(
+                            (Math.random() - 0.5) * 0.11,
+                            (Math.random() - 0.5) * 0.13,
+                            (Math.random() - 0.5) * 0.09
+                        ),
+                        fromColor: new THREE.Color(CHAPTERS[0].petalHex),
+                        toColor: new THREE.Color(CHAPTERS[0].petalHex),
+                        scale: j < 14 ? (0.48 + Math.random() * 0.34) : (0.28 + Math.random() * 0.24)
+                    };
+
+                    transitionGroup.add(mesh);
+                    transitionPetals.push(mesh);
+                }
+
+                // Sweeping Satin Silk Ribbon
+                silkRibbon = createSweepingSilkRibbon();
+                scene.add(silkRibbon);
+
+                // Start animation loop
+                animateWebGL();
+            }
+            catch (err)
+            {
+                console.warn('WebGL fallback triggered:', err);
+                completeIntroImmediately();
+            }
+        }
+
+        /**
+         * Fire crisp 3D WebGL directional petal storm across camera on slide switch
+         */
+        function trigger3DPetalStorm(direction, fromHex, toHex, isMultiFinale)
+        {
+            try
+            {
+                ribbonWhip = direction * 1.45;
+                for (let i = 0; i < transitionPetals.length; i++)
+                {
+                    const p = transitionPetals[i];
+                    const d = p.userData;
+                    d.active = true;
+                    d.progress = -d.delay;
+                    d.startX = direction > 0 ? (9.5 + Math.random() * 4.5) : (-9.5 - Math.random() * 4.5);
+                    d.endX = direction > 0 ? (-9.5 - Math.random() * 4.5) : (9.5 + Math.random() * 4.5);
+                    d.baseY = (Math.random() - 0.5) * 6.5;
+                    d.fromColor.setHex(fromHex);
+                    d.toColor.setHex(isMultiFinale ? MULTI_PETAL_HEXES[i % MULTI_PETAL_HEXES.length] : toHex);
+                    p.material.color.copy(d.fromColor);
+                    p.scale.setScalar(d.scale);
+                    p.visible = true;
+                }
+            }
+            catch (err)
+            {
+                console.warn('Petal storm error ignored:', err);
+            }
+        }
+
+        function animateWebGL()
+        {
+            requestAnimationFrame(animateWebGL);
+            if (document.hidden || !renderer || !scene || !camera)
+            {
+                return;
+            }
+
+            try
+            {
+                const now = performance.now();
+                const timeSec = now * 0.001;
+
+                if (state.inspectMode)
+                {
+                    // 360° 3D Rose Inspection Mode
+                    camera.position.lerp(new THREE.Vector3(0, 0.35, 5.2), 0.08);
+                    camera.lookAt(0, 0.35, 0);
+                    ambientGroup.rotation.y += (inspectAngleY - ambientGroup.rotation.y) * 0.1;
+                    ambientGroup.rotation.x += (inspectAngleX - ambientGroup.rotation.x) * 0.1;
+
+                    for (let i = 0; i < ambientPetals.length; i++)
+                    {
+                        const p = ambientPetals[i];
+                        const d = p.userData;
+                        p.position.lerp(d.rosePos, 0.1);
+                        p.rotation.x += (d.roseRot.x - p.rotation.x) * 0.1;
+                        p.rotation.y += (d.roseRot.y - p.rotation.y) * 0.1;
+                        p.rotation.z += (d.roseRot.z - p.rotation.z) * 0.1;
+                        p.scale.lerp(new THREE.Vector3(d.roseScale, d.roseScale, d.roseScale), 0.1);
+                        p.material.color.lerp(new THREE.Color(CHAPTERS[0].petalHex), 0.08);
+                    }
+                }
+                else if (state.introActive)
+                {
+                    const elapsed = (now - introStartTime) * 0.001;
+                    ambientGroup.rotation.set(0, 0, 0);
+
+                    if (elapsed < 2.2)
+                    {
+                        // Phase A: Fibonacci Vortex Assembly into 3D Rose
+                        const pRatio = Math.min(1, elapsed / 2.0);
+                        const eased = 1 - Math.pow(1 - pRatio, 3);
+                        camera.position.set(0, 0, 8.2 - eased * 1.4);
+
+                        for (let i = 0; i < ambientPetals.length; i++)
+                        {
+                            const p = ambientPetals[i];
+                            const d = p.userData;
+                            p.position.lerpVectors(d.startPos, d.rosePos, eased);
+                            p.rotation.set(
+                                d.roseRot.x * eased + (1 - eased) * 2.2,
+                                (1 - eased) * 3.1,
+                                d.roseRot.z
+                            );
+                            p.scale.setScalar(d.roseScale);
+                        }
+                    }
+                    else if (elapsed < 3.0)
+                    {
+                        // Phase B: Gentle Breath before Camera Dive
+                        const breath = 1 + Math.sin((elapsed - 2.2) * Math.PI * 1.25) * 0.04;
+                        ambientGroup.scale.setScalar(breath);
+                    }
+                    else if (elapsed < 4.1)
+                    {
+                        // Phase C: Camera Dive through Heart of the Rose
+                        const diveT = (elapsed - 3.0) / 1.1;
+                        const easeDive = diveT * diveT * (3 - 2 * diveT);
+                        ambientGroup.scale.setScalar(1);
+                        camera.position.z = 6.8 - easeDive * 6.4;
+
+                        if (diveT > 0.35)
+                        {
+                            document.getElementById('bg-stage').style.backgroundColor = CHAPTERS[0].bg;
+                            document.getElementById('intro-overlay').classList.add('is-hidden');
+                        }
+
+                        for (let i = 0; i < ambientPetals.length; i++)
+                        {
+                            const p = ambientPetals[i];
+                            const d = p.userData;
+                            p.position.x = d.rosePos.x + d.diveDir.x * easeDive * 5.2;
+                            p.position.y = d.rosePos.y + d.diveDir.y * easeDive * 4.5;
+                            p.position.z = d.rosePos.z + easeDive * 4.2;
+                            p.rotation.x += 0.04;
+                            p.rotation.y += 0.05;
+                        }
+                    }
+                    else
+                    {
+                        completeIntroImmediately();
+                    }
+                }
+                else
+                {
+                    // Ambient 3D Floating Petals (between swipes)
+                    ambientGroup.rotation.x *= 0.92;
+                    ambientGroup.rotation.y *= 0.92;
+                    camera.position.lerp(new THREE.Vector3(0, 0, 8.2), 0.06);
+                    camera.lookAt(0, 0, 0);
+
+                    for (let i = 0; i < ambientPetals.length; i++)
+                    {
+                        const p = ambientPetals[i];
+                        const d = p.userData;
+
+                        d.floatPos.x += d.floatVel.x + Math.sin(timeSec * 0.7 + d.idx) * 0.003;
+                        d.floatPos.y += d.floatVel.y;
+                        d.floatPos.z += d.floatVel.z;
+
+                        // Wrap seamlessly
+                        if (d.floatPos.y < -4.5) d.floatPos.y = 4.5;
+                        if (d.floatPos.x < -7.0) d.floatPos.x = 7.0;
+                        if (d.floatPos.x > 7.0) d.floatPos.x = -7.0;
+
+                        p.position.lerp(d.floatPos, 0.06);
+                        p.rotation.x += d.spin.x;
+                        p.rotation.y += d.spin.y;
+                        p.rotation.z += d.spin.z;
+                        p.scale.lerp(new THREE.Vector3(d.floatScale, d.floatScale, d.floatScale), 0.06);
+
+                        const destColor = isFinaleMultiColor
+                            ? new THREE.Color(d.multiHex)
+                            : targetPetalColor;
+                        p.material.color.lerp(destColor, 0.045);
+                    }
+                }
+
+                // Update Crisp 3D Transition Petals
+                for (let j = 0; j < transitionPetals.length; j++)
+                {
+                    const p = transitionPetals[j];
+                    const d = p.userData;
+                    if (!d.active)
+                    {
+                        continue;
+                    }
+
+                    d.progress += d.speed;
+                    if (d.progress < 0)
+                    {
+                        p.visible = false;
+                        continue;
+                    }
+                    if (d.progress >= 1)
+                    {
+                        d.active = false;
+                        p.visible = false;
+                        continue;
+                    }
+
+                    p.visible = true;
+                    const ease = 1 - Math.pow(1 - d.progress, 2.2);
+                    p.position.x = d.startX + (d.endX - d.startX) * ease;
+                    p.position.y = d.baseY + Math.sin(d.progress * Math.PI) * d.arcY;
+                    p.position.z = d.zDepth;
+
+                    p.rotation.x += d.spin.x;
+                    p.rotation.y += d.spin.y;
+                    p.rotation.z += d.spin.z;
+
+                    // Shift color mid-gust from outgoing to incoming chapter
+                    p.material.color.lerpColors(d.fromColor, d.toColor, d.progress);
+                }
+
+                updateSilkRibbon(timeSec);
+                renderer.render(scene, camera);
+            }
+            catch (err)
+            {
+                console.warn('Frame error isolated:', err);
+            }
+        }
+
+        function completeIntroImmediately()
+        {
+            if (!state.introActive)
+            {
+                return;
+            }
+            state.introActive = false;
+            introPhase = 'done';
+            document.getElementById('intro-overlay').classList.add('is-hidden');
+            document.getElementById('app-shell').classList.add('is-visible');
+            applySlideVisuals(state.currentSlide, true);
+        }
+
+        function replayLaunchIntro()
+        {
+            closeMenu();
+            state.inspectMode = false;
+            document.getElementById('inspect-hud').classList.remove('is-visible');
+            state.currentSlide = 0;
+            state.introActive = true;
+            introStartTime = performance.now();
+
+            document.getElementById('bg-stage').style.backgroundColor = '#F2EFE9';
+            document.getElementById('app-shell').classList.remove('is-visible');
+            document.getElementById('intro-overlay').classList.remove('is-hidden');
+        }
+
+        /* ====================================================================
+           4. SLIDE NAVIGATION & VISUAL APPLICATION (8 SLIDES)
+           ==================================================================== */
+        function applySlideVisuals(slideIdx, instant)
+        {
+            const root = document.documentElement;
+            const bgStage = document.getElementById('bg-stage');
+            const chapterView = document.getElementById('chapter-view');
+            const finaleView = document.getElementById('finale-view');
+
+            const isFinale = slideIdx >= 6;
+            isFinaleMultiColor = isFinale;
+
+            if (!isFinale)
+            {
+                const ch = CHAPTERS[slideIdx];
+                bgStage.style.backgroundColor = ch.bg;
+                root.style.setProperty('--bg-color', ch.bg);
+                root.style.setProperty('--ink', ch.ink);
+                root.style.setProperty('--ink-muted', ch.inkMuted);
+                root.style.setProperty('--ink-subtle', ch.inkSubtle);
+                root.style.setProperty('--accent', ch.accent);
+                root.style.setProperty('--aura-color', ch.aura);
+                root.style.setProperty('--surface', ch.surface);
+
+                targetPetalColor.setHex(ch.petalHex);
+                ribbonTargetColor.setHex(ch.ribbonHex);
+                if (rimLight) rimLight.color.setHex(ch.petalHighlightHex);
+
+                chapterView.classList.remove('hidden');
+                finaleView.classList.add('hidden');
+                finaleView.classList.remove('flex');
+
+                document.getElementById('ch-eyebrow').textContent = ch.eyebrow;
+                document.getElementById('ch-headline').innerHTML =
+                    `${ch.headlineMain} <span class="italic block sm:inline" style="color: var(--accent);">${ch.headlineAccent}</span>`;
+                document.getElementById('ch-subtitle').textContent = ch.subtitle;
+
+                const imgEl = document.getElementById('active-bouquet-img');
+                imgEl.src = ch.image;
+                imgEl.alt = ch.name + ' Bouquet';
+
+                document.getElementById('nav-counter').textContent = `${ch.number} / 06`;
+                document.getElementById('nav-flower-name').textContent = ch.name;
+            }
+            else
+            {
+                // Grand Finale Slides (07 & 08) on Warm Ivory
+                bgStage.style.backgroundColor = '#F8F5F0';
+                root.style.setProperty('--bg-color', '#F8F5F0');
+                root.style.setProperty('--ink', '#1C1917');
+                root.style.setProperty('--ink-muted', 'rgba(28, 25, 23, 0.65)');
+                root.style.setProperty('--ink-subtle', 'rgba(28, 25, 23, 0.18)');
+                root.style.setProperty('--accent', '#8F0E29');
+                root.style.setProperty('--aura-color', 'rgba(212, 175, 55, 0.18)');
+                root.style.setProperty('--surface', 'rgba(28, 25, 23, 0.05)');
+
+                ribbonTargetColor.setHex(0xD4AF37); // Champagne Gold
+                if (rimLight) rimLight.color.setHex(0xFFE6A8);
+
+                chapterView.classList.add('hidden');
+                finaleView.classList.remove('hidden');
+                finaleView.classList.add('flex');
+
+                const eyebrow = document.getElementById('finale-eyebrow');
+                const headline = document.getElementById('finale-headline');
+                const actions = document.getElementById('finale-actions');
+
+                if (slideIdx === 6)
+                {
+                    eyebrow.textContent = 'THE COMPLETE COLLECTION';
+                    headline.innerHTML = 'SIX FLOWERS.<br /><span class="italic">Infinite feelings.</span>';
+                    actions.classList.add('hidden');
+                    actions.classList.remove('flex');
+                    setFinaleFanExpanded(false);
+                    document.getElementById('nav-counter').textContent = 'FINALE I';
+                    document.getElementById('nav-flower-name').textContent = 'Six Flowers';
+                }
+                else
+                {
+                    eyebrow.textContent = 'HAND-TIED BOTANICAL POETRY';
+                    headline.innerHTML = 'LET YOUR FEELINGS <span class="italic text-[#8F0E29]">bloom.</span>';
+                    actions.classList.remove('hidden');
+                    actions.classList.add('flex');
+                    setFinaleFanExpanded(true);
+                    document.getElementById('nav-counter').textContent = 'FINALE II';
+                    document.getElementById('nav-flower-name').textContent = 'The Atelier';
+                }
+            }
+
+            // Update Progress Dots
+            document.querySelectorAll('.nav-dot').forEach(function (dot, i)
+            {
+                dot.classList.toggle('is-active', i === slideIdx);
+                dot.setAttribute('aria-selected', i === slideIdx ? 'true' : 'false');
+            });
+        }
+
+        function navigateToSlide(targetIdx)
+        {
+            if (state.introActive)
+            {
+                completeIntroImmediately();
+            }
+
+            if (state.isTransitioning || state.inspectMode)
+            {
+                return;
+            }
+
+            // Wrap cleanly across 0 .. 7
+            const nextIdx = (targetIdx + TOTAL_SLIDES) % TOTAL_SLIDES;
+            if (nextIdx === state.currentSlide)
+            {
+                return;
+            }
+
+            state.isTransitioning = true;
+            const direction = nextIdx > state.currentSlide ? 1 : -1;
+            const prevChapter = CHAPTERS[Math.min(state.currentSlide, 5)];
+            const nextChapter = CHAPTERS[Math.min(nextIdx, 5)];
+
+            // Fire Crisp 3D Transition Petal Storm
+            trigger3DPetalStorm(
+                direction,
+                prevChapter.petalHex,
+                nextChapter.petalHex,
+                nextIdx >= 6
+            );
+
+            // Animate outgoing editorial text + bouquet stage
+            const staggers = document.querySelectorAll('.editorial-stagger');
+            const tiltFrame = document.getElementById('bouquet-tilt-frame');
+            const outClass = direction > 0 ? 'editorial-out-left' : 'editorial-out-right';
+
+            staggers.forEach(function (el)
+            {
+                el.classList.add(outClass);
+            });
+
+            if (tiltFrame)
+            {
+                tiltFrame.style.opacity = '0';
+                tiltFrame.style.transform = `translateX(${direction > 0 ? -120 : 120}px) rotate(${direction > 0 ? -8 : 8}deg) scale(0.92)`;
+            }
+
+            // Swap content mid-gust
+            setTimeout(function ()
+            {
+                state.currentSlide = nextIdx;
+                applySlideVisuals(nextIdx, false);
+
+                if (tiltFrame)
+                {
+                    tiltFrame.style.transition = 'none';
+                    tiltFrame.style.transform = `translateX(${direction > 0 ? 120 : -120}px) rotate(${direction > 0 ? 8 : -8}deg) scale(0.92)`;
+                    void tiltFrame.offsetWidth;
+                    tiltFrame.style.transition = 'transform 0.72s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease';
+                    tiltFrame.style.opacity = '1';
+                    tiltFrame.style.transform = 'translateX(0px) rotate(0deg) scale(1)';
+                }
+
+                staggers.forEach(function (el)
+                {
+                    el.classList.remove('editorial-out-left', 'editorial-out-right');
+                });
+            }, 260);
+
+            // Hard failsafe unlock so switching can never freeze
+            setTimeout(function ()
+            {
+                state.isTransitioning = false;
+            }, 640);
+        }
+
+        /* ====================================================================
+           5. PANORAMIC 6-BOUQUET FINALE FAN
+           ==================================================================== */
+        function buildFinaleFan()
+        {
+            const stage = document.getElementById('finale-fan-stage');
+            const configs = [
+                { angle: -26, xPct: -190, yPx: 34, z: 10, scale: 0.84 },
+                { angle: -15, xPct: -115, yPx: 14, z: 20, scale: 0.92 },
+                { angle: -5,  xPct: -40,  yPx: 0,  z: 30, scale: 1.00 },
+                { angle: 5,   xPct: 40,   yPx: 0,  z: 30, scale: 1.00 },
+                { angle: 15,  xPct: 115,  yPx: 14, z: 20, scale: 0.92 },
+                { angle: 26,  xPct: 190,  yPx: 34, z: 10, scale: 0.84 }
+            ];
+
+            CHAPTERS.forEach(function (ch, idx)
+            {
+                const cfg = configs[idx];
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'finale-fan-card';
+                btn.style.zIndex = cfg.z;
+                btn.dataset.angle = cfg.angle;
+                btn.dataset.xpct = cfg.xPct;
+                btn.dataset.ypx = cfg.yPx;
+                btn.dataset.scale = cfg.scale;
+                btn.setAttribute('aria-label', 'Inspect ' + ch.name);
+                btn.innerHTML = `
+                    <span class="finale-fan-label">${ch.name}</span>
+                    <img src="${ch.image}" alt="${ch.name}" />
+                `;
+                btn.addEventListener('click', function ()
+                {
+                    openAtelierDrawer(idx);
+                });
+                stage.appendChild(btn);
+            });
+
+            setFinaleFanExpanded(false);
+        }
+
+        function setFinaleFanExpanded(expanded)
+        {
+            const cards = document.querySelectorAll('.finale-fan-card');
+            const mobileTighten = window.innerWidth < 640 ? 0.62 : 1.0;
+
+            cards.forEach(function (card, idx)
+            {
+                const angle = parseFloat(card.dataset.angle);
+                const xPct = parseFloat(card.dataset.xpct) * mobileTighten;
+                const yPx = parseFloat(card.dataset.ypx);
+                const scale = parseFloat(card.dataset.scale);
+
+                if (expanded)
+                {
+                    card.style.transitionDelay = (idx * 55) + 'ms';
+                    card.style.opacity = '1';
+                    card.style.transform = `translateX(calc(-50% + ${xPct}%)) translateY(${yPx}px) rotate(${angle}deg) scale(${scale})`;
+                }
+                else
+                {
+                    card.style.transitionDelay = '0ms';
+                    card.style.opacity = '0';
+                    card.style.transform = 'translateX(-50%) translateY(140px) rotate(0deg) scale(0.7)';
+                }
+            });
+        }
+
+        /* ====================================================================
+           6. NAVIGATION DOTS, MENU OVERLAY, DRAWER & NEWSLETTER
+           ==================================================================== */
+        function buildNavigationUI()
+        {
+            const dotsWrap = document.getElementById('nav-dots-container');
+            for (let i = 0; i < TOTAL_SLIDES; i++)
+            {
+                const dot = document.createElement('button');
+                dot.type = 'button';
+                dot.className = 'nav-dot' + (i === 0 ? ' is-active' : '');
+                dot.setAttribute('aria-label', i < 6 ? CHAPTERS[i].name : 'Grand Finale ' + (i - 5));
+                dot.addEventListener('click', function ()
+                {
+                    navigateToSlide(i);
+                });
+                dotsWrap.appendChild(dot);
+            }
+
+            // Build Menu Chapter Index
+            const menuList = document.getElementById('menu-chapter-list');
+            CHAPTERS.forEach(function (ch, idx)
+            {
+                const li = document.createElement('li');
+                li.innerHTML = `
+                    <button type="button" class="w-full py-3.5 flex items-center justify-between text-left group cursor-pointer bg-transparent border-0 text-white">
+                        <span class="flex items-baseline gap-4">
+                            <span class="text-xs tracking-widest text-white/45">${ch.number}</span>
+                            <span class="font-serif-editorial text-2xl sm:text-3xl group-hover:italic transition-all">${ch.name}</span>
+                        </span>
+                        <span class="text-xs uppercase tracking-[0.2em] text-white/45 group-hover:text-white transition">→</span>
+                    </button>
+                `;
+                li.querySelector('button').addEventListener('click', function ()
+                {
+                    closeMenu();
+                    navigateToSlide(idx);
+                });
+                menuList.appendChild(li);
+            });
+
+            // Add Grand Finale link in menu
+            const finaleLi = document.createElement('li');
+            finaleLi.innerHTML = `
+                <button type="button" class="w-full py-3.5 flex items-center justify-between text-left group cursor-pointer bg-transparent border-0 text-white">
+                    <span class="flex items-baseline gap-4">
+                        <span class="text-xs tracking-widest text-white/45">07</span>
+                        <span class="font-serif-editorial italic text-2xl sm:text-3xl text-[#E8C872]">Grand Finale</span>
+                    </span>
+                    <span class="text-xs uppercase tracking-[0.2em] text-white/45 group-hover:text-white transition">→</span>
+                </button>
+            `;
+            finaleLi.querySelector('button').addEventListener('click', function ()
+            {
+                closeMenu();
+                navigateToSlide(7);
+            });
+            menuList.appendChild(finaleLi);
+
+            // Build Drawer Switcher Pills
+            const pillsWrap = document.getElementById('drawer-pills');
+            CHAPTERS.forEach(function (ch, idx)
+            {
+                const pill = document.createElement('button');
+                pill.type = 'button';
+                pill.dataset.idx = idx;
+                pill.className = 'drawer-pill px-3 py-1 rounded-full text-[11px] border border-white/15 text-white/70 hover:border-white/50 transition cursor-pointer';
+                pill.textContent = ch.name;
+                pill.addEventListener('click', function ()
+                {
+                    populateDrawer(idx);
+                });
+                pillsWrap.appendChild(pill);
+            });
+        }
+
+        function openMenu()
+        {
+            state.menuOpen = true;
+            document.getElementById('menu-overlay').classList.add('is-open');
+            document.getElementById('menu-overlay').setAttribute('aria-hidden', 'false');
+        }
+
+        function closeMenu()
+        {
+            state.menuOpen = false;
+            document.getElementById('menu-overlay').classList.remove('is-open');
+            document.getElementById('menu-overlay').setAttribute('aria-hidden', 'true');
+        }
+
+        function populateDrawer(idx)
+        {
+            state.selectedDrawerChapter = idx;
+            const ch = CHAPTERS[idx];
+            document.getElementById('drawer-title').textContent = ch.name;
+            document.getElementById('drawer-latin').textContent = ch.latin;
+            document.getElementById('drawer-thumb').src = ch.image;
+            document.getElementById('drawer-notes').textContent = ch.notes;
+            document.getElementById('drawer-origin').textContent = ch.origin;
+            document.getElementById('card-preview-flower').textContent = ch.name;
+
+            document.getElementById('meter-fragrance').style.width = ch.meters.fragrance + '%';
+            document.getElementById('meter-longevity').style.width = ch.meters.longevity + '%';
+            document.getElementById('meter-fullness').style.width = ch.meters.fullness + '%';
+
+            const noteInput = document.getElementById('letter-note-input');
+            if (!noteInput.value.trim())
+            {
+                document.getElementById('card-preview-text').textContent = `"${ch.subtitle}"`;
+            }
+
+            document.querySelectorAll('.drawer-pill').forEach(function (pill, pIdx)
+            {
+                const active = pIdx === idx;
+                pill.style.backgroundColor = active ? 'rgba(255,255,255,0.16)' : 'transparent';
+                pill.style.borderColor = active ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.15)';
+                pill.style.color = active ? '#FFFFFF' : 'rgba(255,255,255,0.7)';
+            });
+
+            document.getElementById('order-confirmation').classList.add('hidden');
+            document.getElementById('order-action-area').classList.remove('hidden');
+        }
+
+        function openAtelierDrawer(idx)
+        {
+            const targetIdx = typeof idx === 'number' ? idx : Math.min(state.currentSlide, 5);
+            populateDrawer(targetIdx);
+            state.drawerOpen = true;
+            document.getElementById('atelier-drawer-backdrop').classList.add('is-open');
+            document.getElementById('atelier-drawer').classList.add('is-open');
+            document.getElementById('atelier-drawer').setAttribute('aria-hidden', 'false');
+        }
+
+        function closeAtelierDrawer()
+        {
+            state.drawerOpen = false;
+            document.getElementById('atelier-drawer-backdrop').classList.remove('is-open');
+            document.getElementById('atelier-drawer').classList.remove('is-open');
+            document.getElementById('atelier-drawer').setAttribute('aria-hidden', 'true');
+        }
+
+        function openNewsletter()
+        {
+            closeMenu();
+            state.newsletterOpen = true;
+            document.getElementById('newsletter-modal').classList.add('is-open');
+        }
+
+        function closeNewsletter()
+        {
+            state.newsletterOpen = false;
+            document.getElementById('newsletter-modal').classList.remove('is-open');
+        }
+
+        /* ====================================================================
+           7. ALL 7 GESTURE & INPUT HANDLERS + 3D MOUSE TILT
+           ==================================================================== */
+        function bindAllInteractions()
+        {
+            // Tap intro to skip
+            document.getElementById('intro-overlay').addEventListener('click', completeIntroImmediately);
+
+            // Hard failsafe so intro never blocks user
+            setTimeout(completeIntroImmediately, 4500);
+
+            // Header & Bottom Nav Buttons
+            document.getElementById('logo-home-btn').addEventListener('click', function () { navigateToSlide(0); });
+            document.getElementById('header-collection-btn').addEventListener('click', function () { openAtelierDrawer(); });
+            document.getElementById('header-atelier-btn').addEventListener('click', openNewsletter);
+            document.getElementById('menu-open-btn').addEventListener('click', openMenu);
+            document.getElementById('menu-close-btn').addEventListener('click', closeMenu);
+            document.getElementById('menu-replay-btn').addEventListener('click', replayLaunchIntro);
+            document.getElementById('menu-newsletter-btn').addEventListener('click', openNewsletter);
+
+            document.getElementById('menu-inspect-btn').addEventListener('click', function ()
+            {
+                closeMenu();
+                state.inspectMode = true;
+                document.getElementById('app-shell').classList.remove('is-visible');
+                document.getElementById('bg-stage').style.backgroundColor = '#F2EFE9';
+                document.getElementById('inspect-hud').classList.add('is-visible');
+            });
+
+            document.getElementById('exit-inspect-btn').addEventListener('click', function ()
+            {
+                state.inspectMode = false;
+                document.getElementById('inspect-hud').classList.remove('is-visible');
+                document.getElementById('app-shell').classList.add('is-visible');
+                applySlideVisuals(state.currentSlide, true);
+            });
+
+            document.getElementById('prev-slide-btn').addEventListener('click', function () { navigateToSlide(state.currentSlide - 1); });
+            document.getElementById('next-slide-btn').addEventListener('click', function () { navigateToSlide(state.currentSlide + 1); });
+
+            // Atelier CTA & Finale Buttons
+            document.getElementById('open-atelier-cta').addEventListener('click', function () { openAtelierDrawer(); });
+            document.getElementById('finale-explore-btn').addEventListener('click', function () { openAtelierDrawer(0); });
+            document.getElementById('finale-newsletter-btn').addEventListener('click', openNewsletter);
+
+            // Drawer Controls
+            document.getElementById('drawer-close-btn').addEventListener('click', closeAtelierDrawer);
+            document.getElementById('atelier-drawer-backdrop').addEventListener('click', closeAtelierDrawer);
+
+            document.querySelectorAll('.size-btn').forEach(function (btn)
+            {
+                btn.addEventListener('click', function ()
+                {
+                    state.selectedSize = btn.dataset.size;
+                    state.selectedPrice = parseInt(btn.dataset.price, 10);
+                    document.querySelectorAll('.size-btn').forEach(function (b)
+                    {
+                        b.classList.remove('border-white', 'bg-white/10');
+                        b.classList.add('border-white/15');
+                    });
+                    btn.classList.remove('border-white/15');
+                    btn.classList.add('border-white', 'bg-white/10');
+                    document.getElementById('reserve-order-btn').textContent =
+                        `Reserve Arrangement · $${state.selectedPrice}`;
+                });
+            });
+
+            document.getElementById('letter-note-input').addEventListener('input', function (e)
+            {
+                const val = e.target.value.trim();
+                const ch = CHAPTERS[state.selectedDrawerChapter];
+                document.getElementById('card-preview-text').textContent =
+                    val ? `"${val}"` : `"${ch.subtitle}"`;
+            });
+
+            document.getElementById('reserve-order-btn').addEventListener('click', function ()
+            {
+                const ch = CHAPTERS[state.selectedDrawerChapter];
+                const ref = 'BLM-2026-' + Math.floor(1000 + Math.random() * 9000);
+                document.getElementById('order-ref-code').textContent = ref;
+                document.getElementById('order-confirm-summary').textContent =
+                    `Your ${state.selectedSize} ${ch.name} arrangement ($${state.selectedPrice}) is being hand-tied by our florists.`;
+                document.getElementById('order-action-area').classList.add('hidden');
+                document.getElementById('order-confirmation').classList.remove('hidden');
+            });
+
+            document.getElementById('order-reset-btn').addEventListener('click', function ()
+            {
+                document.getElementById('order-confirmation').classList.add('hidden');
+                document.getElementById('order-action-area').classList.remove('hidden');
+            });
+
+            // Newsletter Modal Controls
+            document.getElementById('newsletter-close-btn').addEventListener('click', closeNewsletter);
+            document.getElementById('newsletter-form').addEventListener('submit', function (e)
+            {
+                e.preventDefault();
+                const input = document.getElementById('newsletter-email');
+                const fb = document.getElementById('newsletter-feedback');
+                const email = input.value.trim();
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+                {
+                    fb.textContent = 'Please enter a valid email address.';
+                    fb.className = 'text-xs min-h-[18px] text-center text-rose-300';
+                    return;
+                }
+                fb.textContent = 'Welcome to the Atelier. Your first seasonal dispatch is on its way.';
+                fb.className = 'text-xs min-h-[18px] text-center text-emerald-300';
+                input.value = '';
+            });
+
+            // Keyboard Navigation
+            window.addEventListener('keydown', function (e)
+            {
+                if (e.key === 'Escape')
+                {
+                    closeMenu();
+                    closeAtelierDrawer();
+                    closeNewsletter();
+                    return;
+                }
+                if (state.drawerOpen || state.menuOpen || state.newsletterOpen || state.inspectMode)
+                {
+                    return;
+                }
+                if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ')
+                {
+                    e.preventDefault();
+                    navigateToSlide(state.currentSlide + 1);
+                }
+                else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+                {
+                    e.preventDefault();
+                    navigateToSlide(state.currentSlide - 1);
+                }
+            });
+
+            // Debounced Wheel / Trackpad Navigation (650ms)
+            let lastWheelTime = 0;
+            window.addEventListener('wheel', function (e)
+            {
+                if (state.drawerOpen || state.menuOpen || state.newsletterOpen || state.inspectMode)
+                {
+                    return;
+                }
+                const now = Date.now();
+                if (now - lastWheelTime < 650)
+                {
+                    return;
+                }
+                const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+                if (Math.abs(delta) > 18)
+                {
+                    lastWheelTime = now;
+                    navigateToSlide(state.currentSlide + (delta > 0 ? 1 : -1));
+                }
+            }, { passive: true });
+
+            // Touch Swipe (Horizontal & Vertical, 35px) + Inspect Orbit
+            let touchStartX = 0;
+            let touchStartY = 0;
+            window.addEventListener('touchstart', function (e)
+            {
+                if (!e.touches || !e.touches.length) return;
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }, { passive: true });
+
+            window.addEventListener('touchmove', function (e)
+            {
+                if (state.inspectMode && e.touches && e.touches.length)
+                {
+                    const dx = e.touches[0].clientX - touchStartX;
+                    const dy = e.touches[0].clientY - touchStartY;
+                    inspectAngleY += dx * 0.01;
+                    inspectAngleX = Math.max(-1.1, Math.min(1.1, inspectAngleX + dy * 0.008));
+                    touchStartX = e.touches[0].clientX;
+                    touchStartY = e.touches[0].clientY;
+                }
+            }, { passive: true });
+
+            window.addEventListener('touchend', function (e)
+            {
+                if (state.drawerOpen || state.menuOpen || state.newsletterOpen || state.inspectMode)
+                {
+                    return;
+                }
+                if (!e.changedTouches || !e.changedTouches.length) return;
+                const dx = e.changedTouches[0].clientX - touchStartX;
+                const dy = e.changedTouches[0].clientY - touchStartY;
+                if (Math.max(Math.abs(dx), Math.abs(dy)) > 35)
+                {
+                    const forward = Math.abs(dx) >= Math.abs(dy) ? (dx < 0) : (dy < 0);
+                    navigateToSlide(state.currentSlide + (forward ? 1 : -1));
+                }
+            }, { passive: true });
+
+            // Mouse Drag-to-Swipe (45px) + 3D Bouquet Tilt + Inspect Orbit
+            let isMouseDown = false;
+            let mouseDownX = 0;
+            let mouseDownY = 0;
+
+            window.addEventListener('mousedown', function (e)
+            {
+                if (e.target.closest('button, a, input, textarea')) return;
+                isMouseDown = true;
+                mouseDownX = e.clientX;
+                mouseDownY = e.clientY;
+            });
+
+            window.addEventListener('mousemove', function (e)
+            {
+                if (state.inspectMode && isMouseDown)
+                {
+                    const dx = e.clientX - mouseDownX;
+                    const dy = e.clientY - mouseDownY;
+                    inspectAngleY += dx * 0.008;
+                    inspectAngleX = Math.max(-1.1, Math.min(1.1, inspectAngleX + dy * 0.006));
+                    mouseDownX = e.clientX;
+                    mouseDownY = e.clientY;
+                    return;
+                }
+
+                // Subtle 3D mouse-tilt on desktop bouquet stage
+                if (!isMobile && !state.introActive && !state.isTransitioning && state.currentSlide < 6)
+                {
+                    const normX = (e.clientX / window.innerWidth - 0.5) * 2;
+                    const normY = (e.clientY / window.innerHeight - 0.5) * 2;
+                    const frame = document.getElementById('bouquet-tilt-frame');
+                    const shadow = document.getElementById('bouquet-shadow');
+                    if (frame)
+                    {
+                        frame.style.transform = `perspective(1100px) rotateY(${normX * 7}deg) rotateX(${-normY * 6}deg)`;
+                    }
+                    if (shadow)
+                    {
+                        shadow.style.transform = `translateX(calc(-50% - ${normX * 16}px)) scale(${1 - Math.abs(normY) * 0.06})`;
+                    }
+                }
+            });
+
+            window.addEventListener('mouseup', function (e)
+            {
+                if (!isMouseDown) return;
+                isMouseDown = false;
+                if (state.drawerOpen || state.menuOpen || state.newsletterOpen || state.inspectMode)
+                {
+                    return;
+                }
+                const dx = e.clientX - mouseDownX;
+                if (Math.abs(dx) > 45)
+                {
+                    navigateToSlide(state.currentSlide + (dx < 0 ? 1 : -1));
+                }
+            });
+
+            // Throttled Resize
+            let resizeTimer = null;
+            window.addEventListener('resize', function ()
+            {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(function ()
+                {
+                    if (renderer && camera)
+                    {
+                        camera.aspect = window.innerWidth / window.innerHeight;
+                        camera.updateProjectionMatrix();
+                        renderer.setSize(window.innerWidth, window.innerHeight);
+                    }
+                    if (state.currentSlide === 7)
+                    {
+                        setFinaleFanExpanded(true);
+                    }
+                }, 120);
+            });
+        }
+
+        /* ====================================================================
+           8. BOOTSTRAP APPLICATION
+           ==================================================================== */
+        window.addEventListener('DOMContentLoaded', function ()
+        {
+            buildNavigationUI();
+            buildFinaleFan();
+            bindAllInteractions();
+            initWebGL();
+        });
+    })();
+    </script>
+</body>
+</html>
